@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cyber Shield: ภารกิจจับโป๊ะไซเบอร์</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM CDN -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel CDN (To compile JSX in browser) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;700;900&display=swap');
+        body {
+            font-family: 'Kanit', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background-color: #0f172a;
+        }
+        /* Custom Scrollbar for the summary page */
+        .custom-scroll::-webkit-scrollbar {
+            width: 8px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // Custom Icon Component using SVG paths to replace the broken lucide-react CDN
+        const Icon = ({ name, className = "w-6 h-6", ...props }) => {
+            const icons = {
+                Shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>,
+                AlertTriangle: (
+                    <g>
+                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                        <line x1="12" y1="9" x2="12" y2="13"/>
+                        <line x1="12" y1="17" x2="12.01" y2="17"/>
+                    </g>
+                ),
+                Smartphone: (
+                    <g>
+                        <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/>
+                        <line x1="12" y1="18" x2="12.01" y2="18"/>
+                    </g>
+                ),
+                Mail: (
+                    <g>
+                        <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
+                        <polyline points="22,6 12,13 2,6"/>
+                    </g>
+                ),
+                Globe: (
+                    <g>
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="2" y1="12" x2="22" y2="12"/>
+                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                    </g>
+                ),
+                CheckCircle: (
+                    <g>
+                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                        <polyline points="22 4 12 14.01 9 11.01"/>
+                    </g>
+                ),
+                XCircle: (
+                    <g>
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="15" y1="9" x2="9" y2="15"/>
+                        <line x1="9" y1="9" x2="15" y2="15"/>
+                    </g>
+                ),
+                Volume2: (
+                    <g>
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                    </g>
+                ),
+                VolumeX: (
+                    <g>
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                        <line x1="23" y1="9" x2="17" y2="15"/>
+                        <line x1="17" y1="9" x2="23" y2="15"/>
+                    </g>
+                ),
+                Play: <polygon points="5 3 19 12 5 21 5 3"/>
+            };
+
+            return (
+                <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className={className}
+                    {...props}
+                >
+                    {icons[name]}
+                </svg>
+            );
+        };
+
+        // --- Web Audio API for Sound Effects and Music ---
+        class AudioController {
+            constructor() {
+                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                this.isPlayingBgm = false;
+                this.isMuted = false;
+                this.tempo = 120;
+                this.sequence = [261.63, 329.63, 392.00, 523.25];
+                this.step = 0;
+                this.bgmInterval = null;
+            }
+
+            playTone(freq, type = 'sine', duration = 0.1, vol = 0.1) {
+                if (this.isMuted || this.ctx.state === 'suspended') return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            }
+
+            playCorrect() {
+                this.playTone(659.25, 'sine', 0.1, 0.2);
+                setTimeout(() => this.playTone(880.00, 'sine', 0.3, 0.2), 100);
+            }
+
+            playWrong() {
+                this.playTone(150, 'sawtooth', 0.4, 0.3);
+                setTimeout(() => this.playTone(100, 'sawtooth', 0.4, 0.3), 150);
+            }
+
+            playClick() {
+                this.playTone(400, 'square', 0.05, 0.05);
+            }
+
+            startBGM() {
+                if (this.isPlayingBgm) return;
+                if (this.ctx.state === 'suspended') this.ctx.resume();
+                this.isPlayingBgm = true;
+                this.bgmInterval = setInterval(() => {
+                    if (!this.isMuted) {
+                        const freq = this.sequence[this.step % this.sequence.length];
+                        this.playTone(freq / 2, 'triangle', 0.2, 0.03);
+                        this.step++;
+                    }
+                }, (60000 / this.tempo) / 2);
+            }
+
+            stopBGM() {
+                this.isPlayingBgm = false;
+                if (this.bgmInterval) clearInterval(this.bgmInterval);
+            }
+
+            toggleMute() {
+                this.isMuted = !this.isMuted;
+                return this.isMuted;
+            }
+        }
+
+        const questions = [
+            {
+                id: 1, type: 'sms', sender: 'Bank_Alert', iconName: 'Smartphone',
+                content: 'บัญชีของคุณถูกระงับเนื่องจากพบความผิดปกติ กรุณายืนยันตัวตนด่วนที่ https://www.kaslkornbank-update.com',
+                isPhishing: true, category: 'Fear & URL',
+                explanation: 'นี่คือการใช้จิตวิทยาเล่นกับ "ความกลัว" และสังเกต URL ให้ดี มีการสะกดผิด (kaslkornbank) และใช้โดเมนแปลกๆ'
+            },
+            {
+                id: 2, type: 'email', sender: 'HR_Company', iconName: 'Mail',
+                content: 'ขอแสดงความยินดี! คุณได้รับโบนัสพิเศษ 50,000 บาท คลิกที่นี่เพื่อกรอกเลขบัญชีรับเงินโบนัสภายใน 1 ชม.!',
+                isPhishing: true, category: 'Greed',
+                explanation: 'การใช้จิตวิทยาเล่นกับ "ความโลภ" และเร่งรัดเวลา ไม่ควรคลิกลิงก์เพื่อกรอกข้อมูลสำคัญเด็ดขาด'
+            },
+            {
+                id: 3, type: 'web', sender: 'ระบบแจ้งเตือน Official', iconName: 'Globe',
+                content: 'คุณต้องการเข้าสู่ระบบธนาคาร จึงพิมพ์ URL ด้วยตัวเองว่า https://www.kasikornbank.com บนเบราว์เซอร์',
+                isPhishing: false, category: 'Safe',
+                explanation: 'เยี่ยมมาก! การเข้าผ่านช่องทางทางการ (Official Channel) ด้วยตนเอง คือวิธีที่ปลอดภัยที่สุด'
+            },
+            {
+                id: 4, type: 'call', sender: 'เบอร์แปลก +69 88 xxx xxxx', iconName: 'Smartphone',
+                content: 'สวัสดีครับ ผมโทรจากไปรษณีย์ไทย มีพัสดุตกค้างของคุณที่มียาเสพติดซ่อนอยู่ ขอสายตำรวจไหมครับ?',
+                isPhishing: true, category: 'Fear',
+                explanation: 'นี่คือมุกคลาสสิกของ "แก๊งคอลเซ็นเตอร์" ที่ใช้ "ความกลัว" ข่มขู่ ให้ตั้งสติและตัดสายทิ้งทันที!'
+            },
+            {
+                id: 5, type: 'sms', sender: 'การไฟฟ้าฯ', iconName: 'AlertTriangle',
+                content: 'แจ้งเตือน! คุณจะถูกตัดไฟภายใน 2 ชม. เนื่องจากค้างชำระ แอดไลน์ @PEA-Fake เพื่อชำระด่วน',
+                isPhishing: true, category: 'Fear',
+                explanation: 'มิจฉาชีพมักปลอมเป็นหน่วยงานรัฐเพื่อสร้างความกลัว ห้ามแอดไลน์หรือโอนเงิน ให้ติดต่อเบอร์ทางการของการไฟฟ้าฯ โดยตรง'
+            }
+        ];
+
+        function App() {
+            const [gameState, setGameState] = useState('start');
+            const [currentQ, setCurrentQ] = useState(0);
+            const [score, setScore] = useState(0);
+            const [lives, setLives] = useState(3);
+            const [audioCtrl, setAudioCtrl] = useState(null);
+            const [isMuted, setIsMuted] = useState(false);
+            const [lastAnswerCorrect, setLastAnswerCorrect] = useState(null);
+            const [userAnswers, setUserAnswers] = useState([]);
+
+            useEffect(() => {
+                const audio = new AudioController();
+                setAudioCtrl(audio);
+                return () => audio.stopBGM();
+            }, []);
+
+            const startGame = () => {
+                if (audioCtrl && audioCtrl.ctx.state === 'suspended') {
+                    audioCtrl.ctx.resume();
+                }
+                audioCtrl?.playClick();
+                audioCtrl?.startBGM();
+                setGameState('playing');
+                setScore(0);
+                setLives(3);
+                setCurrentQ(0);
+                setUserAnswers([]);
+            };
+
+            const handleAnswer = (userThinksSafe) => {
+                audioCtrl?.playClick();
+                const q = questions[currentQ];
+                const isCorrect = userThinksSafe === !q.isPhishing;
+                setLastAnswerCorrect(isCorrect);
+                setUserAnswers(prev => [...prev, { ...q, isCorrect }]);
+                if (isCorrect) {
+                    audioCtrl?.playCorrect();
+                    setScore(s => s + 1);
+                } else {
+                    audioCtrl?.playWrong();
+                    setLives(l => l - 1);
+                }
+                setGameState('feedback');
+            };
+
+            const nextQuestion = () => {
+                audioCtrl?.playClick();
+                if (lives <= 0 || currentQ >= questions.length - 1) {
+                    setGameState('gameover');
+                    audioCtrl?.stopBGM();
+                } else {
+                    setCurrentQ(q => q + 1);
+                    setGameState('playing');
+                }
+            };
+
+            const toggleMute = () => {
+                if (audioCtrl) {
+                    const muted = audioCtrl.toggleMute();
+                    setIsMuted(muted);
+                }
+            };
+
+            return (
+                <div className="h-screen w-screen bg-slate-900 text-slate-100 flex items-center justify-center p-0 md:p-6 overflow-hidden">
+                    <div className="w-full h-full max-w-[1440px] bg-slate-800 md:rounded-3xl shadow-2xl overflow-hidden border-0 md:border border-slate-700 flex flex-col relative">
+                        
+                        {/* Header */}
+                        <div className="bg-slate-900/80 p-5 border-b border-slate-700 flex justify-between items-center shrink-0">
+                            <div className="flex items-center gap-3">
+                                <Icon name="Shield" className="w-8 h-8 text-blue-400" />
+                                <span className="font-black text-2xl tracking-wide text-blue-400">Cyber Shield</span>
+                            </div>
+                            <button onClick={toggleMute} className="text-slate-400 hover:text-white transition bg-slate-800 p-2 rounded-full">
+                                {isMuted ? <Icon name="VolumeX" className="w-6 h-6" /> : <Icon name="Volume2" className="w-6 h-6" />}
+                            </button>
+                        </div>
+
+                        {/* Start Screen */}
+                        {gameState === 'start' && (
+                            <div className="flex-1 flex flex-col md:flex-row items-center justify-center p-8 md:p-16 gap-12 overflow-y-auto">
+                                <div className="flex-1 text-center md:text-left space-y-8">
+                                    <div className="flex justify-center md:justify-start mb-6">
+                                        <div className="relative">
+                                            <Icon name="Shield" className="w-48 h-48 text-blue-500" />
+                                            <Icon name="AlertTriangle" className="w-20 h-20 text-yellow-400 absolute bottom-0 right-0" />
+                                        </div>
+                                    </div>
+                                    <h1 className="text-6xl font-black mb-6 text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-emerald-400 leading-tight">ภารกิจจับโป๊ะไซเบอร์</h1>
+                                    <p className="text-slate-400 text-2xl">แยกให้ออกว่าอันไหน "ของจริง" อันไหน "หลอกลวง"</p>
+                                </div>
+                                <div className="flex-[0.8] w-full space-y-8">
+                                    <div className="bg-slate-700/50 p-8 rounded-3xl text-left space-y-6 border border-slate-600 shadow-xl">
+                                        <p className="font-bold text-yellow-400 flex items-center gap-3 text-2xl"><Icon name="AlertTriangle" className="w-8 h-8"/> กฎการเล่น:</p>
+                                        <ul className="list-disc list-inside text-slate-300 space-y-4 text-xl">
+                                            <li>อ่านข้อความที่ได้รับให้ดี</li>
+                                            <li>สังเกต URL และบริบทให้ถี่ถ้วน</li>
+                                            <li>คุณมี <span className="text-red-400 font-bold">3 พลังชีวิต</span></li>
+                                            <li>จำไว้: <span className="text-emerald-400 font-bold bg-emerald-900/30 px-2 rounded">สติคือเกราะป้องกัน!</span></li>
+                                        </ul>
+                                    </div>
+                                    <button onClick={startGame} className="w-full py-6 bg-blue-600 hover:bg-blue-500 rounded-3xl font-black text-3xl flex items-center justify-center gap-4 transition-all transform hover:scale-105 active:scale-95">
+                                        <Icon name="Play" className="w-10 h-10 fill-current" /> เริ่มเกมเลย!
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Playing Screen */}
+                        {gameState === 'playing' && (
+                            <div className="flex-1 flex flex-col p-8 md:p-12 overflow-hidden h-full">
+                                <div className="flex justify-between items-center mb-8 shrink-0">
+                                    <div className="text-slate-400 text-2xl font-medium bg-slate-900/50 px-6 py-2 rounded-full border border-slate-700">
+                                        เหตุการณ์ที่ <span className="text-white font-bold">{currentQ + 1}</span> / {questions.length}
+                                    </div>
+                                    <div className="flex gap-8 items-center">
+                                        <div className="bg-slate-700/50 px-8 py-3 rounded-full text-2xl font-mono border border-slate-600">
+                                            Score: <span className="text-emerald-400 font-black">{score} / 5</span>
+                                        </div>
+                                        <div className="flex gap-3 bg-slate-900/50 p-4 rounded-full border border-slate-700">
+                                            {[...Array(3)].map((_, i) => (
+                                                <div key={i} className={`w-8 h-8 rounded-full ${i < lives ? 'bg-red-500 shadow-[0_0_15px_rgba(239,68,68,1)]' : 'bg-slate-700'}`} />
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div className="flex-1 flex flex-col md:flex-row gap-8 items-stretch min-h-0">
+                                    <div className="flex-[3] bg-white rounded-3xl p-10 md:p-14 text-slate-800 shadow-2xl relative overflow-y-auto flex flex-col justify-center border-4 border-slate-300">
+                                        <div className="absolute top-0 left-0 w-full h-4 bg-gradient-to-r from-blue-500 to-indigo-600"></div>
+                                        <div className="flex items-center gap-6 mb-8 border-b-2 border-slate-200 pb-8 shrink-0">
+                                            <div className="p-5 bg-blue-100 rounded-full text-blue-600">
+                                                <Icon name={questions[currentQ].iconName} className="w-12 h-12" />
+                                            </div>
+                                            <div>
+                                                <div className="text-lg text-slate-500 font-bold uppercase tracking-widest">{questions[currentQ].type}</div>
+                                                <div className="font-black text-4xl text-slate-800 mt-1">{questions[currentQ].sender}</div>
+                                            </div>
+                                        </div>
+                                        <p className="text-4xl leading-snug text-slate-700 break-words font-medium">"{questions[currentQ].content}"</p>
+                                    </div>
+                                    <div className="flex-[2] flex flex-col gap-6 w-full">
+                                        <button onClick={() => handleAnswer(false)} className="flex-1 bg-slate-800 border-4 border-red-500 text-red-400 rounded-3xl font-black text-4xl hover:bg-red-500 hover:text-white transition-all flex flex-col items-center justify-center gap-4">
+                                            <Icon name="XCircle" className="w-20 h-20" /> หลอกลวง / บล็อก
+                                        </button>
+                                        <button onClick={() => handleAnswer(true)} className="flex-1 bg-slate-800 border-4 border-emerald-500 text-emerald-400 rounded-3xl font-black text-4xl hover:bg-emerald-500 hover:text-white transition-all flex flex-col items-center justify-center gap-4">
+                                            <Icon name="CheckCircle" className="w-20 h-20" /> ปลอดภัย
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Feedback Screen */}
+                        {gameState === 'feedback' && (
+                            <div className="flex-1 flex flex-col md:flex-row items-center justify-center p-8 md:p-16 gap-16 overflow-y-auto">
+                                <div className="flex-1 flex flex-col items-center justify-center text-center space-y-8">
+                                    {lastAnswerCorrect ? <Icon name="CheckCircle" className="w-48 h-48 text-emerald-400" /> : <Icon name="XCircle" className="w-48 h-48 text-red-500" />}
+                                    <h2 className={`text-6xl font-black ${lastAnswerCorrect ? 'text-emerald-400' : 'text-red-500'}`}>{lastAnswerCorrect ? 'มีสติมาก!' : 'โดนหลอกแล้ว!'}</h2>
+                                    <button onClick={nextQuestion} className="w-full max-w-md py-6 bg-slate-700 hover:bg-slate-600 rounded-3xl font-black text-3xl transition-all">
+                                        {lives <= 0 || currentQ >= questions.length - 1 ? 'ดูผลสรุป' : 'ข้อต่อไป'}
+                                    </button>
+                                </div>
+                                <div className="flex-1 w-full flex items-center justify-center">
+                                    <div className="bg-yellow-100 text-slate-800 p-12 rounded-3xl transform rotate-1 shadow-2xl relative w-full max-w-2xl text-left border-b-8 border-yellow-200">
+                                        <h3 className="font-black text-4xl text-yellow-800 mb-8 border-b-2 border-yellow-300 pb-4">💡 ข้อสังเกต:</h3>
+                                        <p className="text-3xl font-medium leading-relaxed text-yellow-900">{questions[currentQ].explanation}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Game Over / Summary Screen - Full Page Scroll */}
+                        {gameState === 'gameover' && (
+                            <div className="flex-1 overflow-y-auto custom-scroll p-6 md:p-12">
+                                <div className="max-w-5xl mx-auto space-y-16 pb-12">
+                                    <div className="flex flex-col md:flex-row items-center justify-center gap-10 bg-slate-900/40 p-10 rounded-3xl border border-slate-700 shadow-xl">
+                                        <div className="flex-1 text-center md:text-left">
+                                            <Icon name="Shield" className={`w-32 h-32 mx-auto md:mx-0 mb-6 ${lives > 0 ? 'text-blue-400' : 'text-red-500'}`} />
+                                            <h2 className="text-6xl font-black mb-4">{lives > 0 ? 'จบภารกิจ!' : 'เกมโอเวอร์!'}</h2>
+                                            <p className="text-slate-400 text-2xl">{lives > 0 ? 'คุณมีภูมิคุ้มกันไซเบอร์ที่ดีเยี่ยม' : 'ต้องฝึกสติต่อภัยไซเบอร์เพิ่มอีกนิดนะ'}</p>
+                                        </div>
+                                        <div className="flex-1 w-full max-w-md space-y-6">
+                                            <div className="bg-slate-800 border-2 border-slate-700 rounded-3xl p-8 text-center shadow-inner">
+                                                <div className="text-xl text-slate-400 mb-2 font-bold uppercase tracking-widest">Final Score</div>
+                                                <div className="text-8xl font-black text-emerald-400">{score} <span className="text-4xl text-slate-500">/ 5</span></div>
+                                            </div>
+                                            <button onClick={startGame} className="w-full py-6 bg-blue-600 hover:bg-blue-500 rounded-3xl font-black text-3xl shadow-lg transition-transform hover:scale-105 flex items-center justify-center gap-4">
+                                                <Icon name="Play" className="w-8 h-8 fill-current" /> เล่นอีกครั้ง
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-8">
+                                        <div className="text-4xl font-black text-slate-200 text-center py-4 border-b-4 border-slate-700">สรุปผลการตอบ (เฉลย)</div>
+                                        <div className="space-y-8">
+                                            {userAnswers.map((ans, idx) => (
+                                                <div key={idx} className={`p-10 rounded-3xl border-2 shadow-2xl ${ans.isCorrect ? 'bg-emerald-900/10 border-emerald-800' : 'bg-red-900/10 border-red-800'}`}>
+                                                    <div className="flex items-start gap-8">
+                                                        <div className="mt-2 flex-shrink-0 bg-slate-900 p-4 rounded-full shadow-inner">
+                                                            {ans.isCorrect ? <Icon name="CheckCircle" className="w-14 h-14 text-emerald-400" /> : <Icon name="XCircle" className="w-14 h-14 text-red-400" />}
+                                                        </div>
+                                                        <div className="flex-1">
+                                                            <div className="font-black text-slate-100 text-3xl mb-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-2">
+                                                                <span>ข้อ {idx + 1}: {ans.sender}</span>
+                                                                <span className="text-lg bg-slate-800 px-4 py-2 rounded-full border border-slate-700 shadow-sm">{ans.category}</span>
+                                                            </div>
+                                                            <p className="text-slate-400 text-2xl mb-8 italic border-l-8 border-slate-700 pl-6 py-2 bg-slate-900/20 rounded-r-xl">"{ans.content}"</p>
+                                                            <div className="bg-slate-900/90 p-8 rounded-2xl text-xl text-slate-200 border border-slate-700 shadow-inner leading-relaxed">
+                                                                <span className="font-black text-yellow-500 block mb-4 text-2xl flex items-center gap-2">
+                                                                    <Icon name="Shield" className="w-6 h-6" /> เฉลย:
+                                                                </span>
+                                                                <span>{ans.explanation}</span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
